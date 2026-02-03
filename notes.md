@@ -1,0 +1,1 @@
+- Magic demo: explainability. Use json-render from vercel. Once we compute a scenario, hypothesize a way to view it. Tell claude code. Claude code throws in into an MCP or something that spins up localhost and shows it... Need a good off the shelf component library
