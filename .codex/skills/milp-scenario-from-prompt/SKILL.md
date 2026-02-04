@@ -1,3 +1,8 @@
+---
+name: milp-scenario-from-prompt
+description: Translate a natural-language scenario into a compliant scenario YAML.
+---
+
 # milp-scenario-from-prompt
 
 Use this skill to translate a natural-language scenario into a compliant scenario YAML.

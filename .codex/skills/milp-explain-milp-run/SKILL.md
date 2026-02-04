@@ -1,3 +1,8 @@
+---
+name: milp-explain-milp-run
+description: Explain a MILP run with evidence from summary and evidence files.
+---
+
 # milp-explain-milp-run
 
 Use this skill to explain a MILP run with evidence.
