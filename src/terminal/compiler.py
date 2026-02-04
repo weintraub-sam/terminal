@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from terminal.catalog import patchable_paths
 from terminal.patches import apply_ops, load_yaml
 from terminal.schema import Book, Scenario
 
@@ -44,16 +45,23 @@ def compile_book(
     scenario_path: Optional[str],
 ) -> CompileResult:
     raw_book = load_book(book_path)
+    base_book = Book.model_validate(raw_book)
+    book_payload = base_book.model_dump()
     scenario_payload = load_scenario(scenario_path)
     scenario_id = None
     objective_override = None
     if scenario_payload:
         scenario = Scenario(**scenario_payload)
-        raw_book = apply_ops(raw_book, scenario.ops)
         scenario_id = scenario.scenario_id
         objective_override = scenario.objective
+        if scenario.ops:
+            allowed = set(patchable_paths(base_book))
+            for op in scenario.ops:
+                if op.path not in allowed:
+                    raise ValueError(f"Scenario op path not allowed: {op.path}")
+            book_payload = apply_ops(book_payload, scenario.ops)
 
-    book = Book.model_validate(raw_book)
+    book = Book.model_validate(book_payload)
 
     objective = (objective_override or book.objective or "max_ship").lower().strip()
     horizon = len(book.periods)

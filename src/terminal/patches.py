@@ -80,12 +80,17 @@ def _apply_shift(container: Any, key: str, offset: int) -> None:
     target = container[key] if isinstance(container, dict) else container[int(key)]
     if not isinstance(target, list):
         raise ValueError("Shift op only supports list values.")
+    length = len(target)
     if offset == 0:
         return
     if offset > 0:
         shifted = [0.0] * offset + target
     else:
         shifted = target[abs(offset) :]
+    if len(shifted) > length:
+        shifted = shifted[:length]
+    if len(shifted) < length:
+        shifted = shifted + [0.0] * (length - len(shifted))
     _apply_replace(container, key, shifted)
 
 

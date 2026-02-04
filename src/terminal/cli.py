@@ -5,7 +5,10 @@ import json
 import os
 from typing import Any, Dict
 
-from terminal.compiler import compile_book, load_book, write_instance
+from terminal.catalog import build_catalog
+from terminal.compiler import compile_book, load_book, load_scenario, write_instance
+from terminal.diff import write_diffs
+from terminal.evidence import write_evidence
 from terminal.report import (
     build_report_data,
     build_report_view,
@@ -17,6 +20,8 @@ from terminal.report import (
 )
 from terminal.schema import Book
 from terminal.solver import solve_instance, write_results
+from terminal.summary import build_summary, write_summary
+from terminal.validation import validate_book_payload
 
 DEFAULT_INSTANCE_PATH = "out/instance.json"
 DEFAULT_RESULTS_PATH = "out/results.json"
@@ -34,9 +39,41 @@ def _load_json(path: str) -> Dict[str, Any]:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    payload = load_book(args.book)
-    Book.model_validate(payload)
+    errors = []
+    try:
+        payload = load_book(args.book)
+    except Exception as exc:
+        errors = [{"loc": ["book"], "msg": str(exc), "type": "value_error"}]
+        payload = None
+
+    scenario_payload = None
+    if not errors:
+        try:
+            scenario_payload = load_scenario(args.scenario)
+        except Exception as exc:
+            errors = [{"loc": ["scenario"], "msg": str(exc), "type": "value_error"}]
+
+    if not errors and payload is not None:
+        errors = validate_book_payload(payload, scenario_payload)
+    if args.json:
+        output = {"ok": not errors}
+        if errors:
+            output["errors"] = errors
+        print(json.dumps(output, indent=2, sort_keys=True))
+        return 0 if not errors else 1
+    if errors:
+        print("Validation failed")
+        print(json.dumps(errors, indent=2, sort_keys=True))
+        return 1
     print(f"Validated {args.book}")
+    return 0
+
+
+def cmd_catalog(args: argparse.Namespace) -> int:
+    payload = load_book(args.book)
+    book = Book.model_validate(payload)
+    catalog = build_catalog(book)
+    print(json.dumps(catalog, indent=2, sort_keys=True))
     return 0
 
 
@@ -87,8 +124,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     result = compile_book(args.book, args.scenario)
     instance_output = os.path.join(args.out_dir, "instance.json")
     results_output = os.path.join(args.out_dir, "results.json")
+    summary_output = os.path.join(args.out_dir, "summary.json")
     _ensure_parent_dir(instance_output)
     _ensure_parent_dir(results_output)
+    _ensure_parent_dir(summary_output)
 
     write_instance(result.instance, instance_output)
     results = solve_instance(result.instance)
@@ -96,6 +135,14 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     print(f"Wrote {instance_output}")
     print(f"Wrote {results_output}")
+
+    evidence_payload = write_evidence(args.out_dir, result.instance, results)
+    summary = build_summary(result.instance, results, evidence_payload.get("con_rows"))
+    write_summary(summary, summary_output)
+    print(f"Wrote {summary_output}")
+
+    if args.baseline:
+        write_diffs(args.out_dir, args.baseline)
 
     if args.report:
         _write_report_assets(args.out_dir, result.instance, results)
@@ -122,8 +169,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="desk")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    catalog = sub.add_parser("catalog", help="Inspect catalog metadata for a book")
+    catalog.add_argument("book", help="Path to book YAML")
+    catalog.add_argument("--json", action="store_true", help="Emit catalog as JSON")
+    catalog.set_defaults(func=cmd_catalog)
+
     validate = sub.add_parser("validate", help="Validate a book YAML file")
     validate.add_argument("book", help="Path to book YAML")
+    validate.add_argument("--scenario", help="Path to scenario YAML")
+    validate.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
     validate.set_defaults(func=cmd_validate)
 
     compile_cmd = sub.add_parser("compile", help="Compile book + scenario to instance")
@@ -141,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("book", help="Path to book YAML")
     run.add_argument("--scenario", help="Path to scenario YAML")
     run.add_argument("--out-dir", default="out", help="Output directory")
+    run.add_argument("--baseline", help="Baseline run directory for diffs")
     run.add_argument(
         "--report",
         action="store_true",

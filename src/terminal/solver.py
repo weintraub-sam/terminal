@@ -106,7 +106,14 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
         for t in range_horizon:
             ship_var = pulp.LpVariable(f"ship_{contract_id}_{t}", lowBound=0)
             accept = accept_vars.get(contract_id, 1.0)
-            prob += ship_var <= contract["units"][t] * accept
+            if t == 0:
+                prob += ship_var <= contract["units"][t] * accept
+            else:
+                prob += (
+                    ship_var
+                    <= contract["units"][t] * accept
+                    + backlog_contract_vars[(contract_id, t - 1)]
+                )
             ship_contract_vars[(contract_id, t)] = ship_var
             backlog_contract_vars[(contract_id, t)] = pulp.LpVariable(
                 f"backlog_{contract_id}_{t}", lowBound=0
