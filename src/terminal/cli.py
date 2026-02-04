@@ -95,6 +95,16 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         for line in resource_lines:
             print(f"  - {line}")
 
+    contract_lines = []
+    for contract_id, contract in instance.get("demand", {}).items():
+        enabled = contract.get("enabled", True)
+        status = "enabled" if enabled else "disabled"
+        contract_lines.append(f"{contract_id} ({status})")
+    if contract_lines:
+        print("Contracts:")
+        for line in contract_lines:
+            print(f"  - {line}")
+
     group_map: Dict[str, Dict[str, Any]] = {}
     for option_id, option in options.items():
         group = option.get("exclusive_group")
@@ -112,7 +122,7 @@ def cmd_inspect(args: argparse.Namespace) -> int:
             window = data.get("window")
             window_label = ""
             if window:
-                window_label = f" window {window.get('start')}..{window.get('end')}"
+                window_label = f" window {window.get('start')}..{window.get('end')} (ignored)"
             print(f"  - {group}{window_label}: {', '.join(sorted(data['options']))}")
 
     assumptions = manifest.get("assumptions", [])

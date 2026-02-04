@@ -93,8 +93,10 @@ def compile_book(
     resource_selector = partial(_select_resource_value, risk_mode=risk_mode)
     demand_selector = partial(_select_demand_value, risk_mode=risk_mode)
 
+    resource_ids = sorted(book.resources.keys())
     resources: Dict[str, Dict[str, Any]] = {}
-    for resource_id, resource in book.resources.items():
+    for resource_id in resource_ids:
+        resource = book.resources[resource_id]
         availability = _series_to_list(
             resource.availability,
             book.quarters,
@@ -107,8 +109,10 @@ def compile_book(
             "availability": availability,
         }
 
+    contract_ids = sorted(book.demand.keys())
     demand: Dict[str, Dict[str, Any]] = {}
-    for contract_id, contract in book.demand.items():
+    for contract_id in contract_ids:
+        contract = book.demand[contract_id]
         demand_units = _series_to_list(
             contract.units,
             book.quarters,
@@ -116,13 +120,16 @@ def compile_book(
         )
         demand[contract_id] = {
             "contract_class": contract.contract_class,
+            "enabled": contract.enabled,
             "priority_weight": contract.priority_weight,
             "resource_multipliers": contract.resource_multipliers,
             "units": demand_units,
         }
 
+    option_ids = sorted(book.options.keys())
     options: Dict[str, Dict[str, Any]] = {}
-    for option_id, option in book.options.items():
+    for option_id in option_ids:
+        option = book.options[option_id]
         deltas: Dict[str, List[float]] = {}
         for resource_id, series in option.deltas.items():
             deltas[resource_id] = _normalize_delta_series(series, horizon)
@@ -146,9 +153,10 @@ def compile_book(
         "Risk mapping: demand uses low/base/high for optimistic/base/conservative; "
         "resources use high/base/low for optimistic/base/conservative.",
         "Option deltas are per-quarter series relative to the option start.",
-        "Budget resources are enforced as non-negative net availability per quarter.",
+        "Budget resources are informational only; no feasibility constraint enforced.",
         "Production equals shipments (no inventory modeled).",
-        "Exclusive groups with a window enforce at most one option start within that window.",
+        "Exclusive groups enforce at most one option start across the horizon; windows are ignored.",
+        "Total demand is the sum of enabled contracts.",
     ]
     if scenario_id:
         assumptions.append(
@@ -164,6 +172,9 @@ def compile_book(
         "bom": book.bom.components,
         "demand": demand,
         "options": options,
+        "resource_ids": resource_ids,
+        "contract_ids": contract_ids,
+        "option_ids": option_ids,
         "manifest": {
             "book_path": book_path,
             "scenario_path": scenario_path,

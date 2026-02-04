@@ -9,6 +9,7 @@ BINDING_THRESHOLD = 0.98
 def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str, Any]:
     quarters = instance["quarters"]
     resources = instance["resources"]
+    resource_ids = instance.get("resource_ids") or list(resources.keys())
     bom = instance["bom"]
     effective = results["effective_capacities"]
     production = results["produce"]
@@ -18,7 +19,8 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
     usage: Dict[str, List[float]] = {}
     slack: Dict[str, List[float]] = {}
 
-    for resource_id, resource in resources.items():
+    for resource_id in resource_ids:
+        resource = resources[resource_id]
         kind = resource["kind"]
         capacity_series = effective[resource_id]
         usage_series: List[float] = []
@@ -70,7 +72,7 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
         "binding_resources": binding,
         "binding_threshold": BINDING_THRESHOLD,
         "slack_notes": {
-            "budget": "Reported as net available budget (effective capacity)."
+            "budget": "Budget resources are informational only; no feasibility constraint enforced."
         },
         "assumptions": instance.get("manifest", {}).get("assumptions", []),
     }

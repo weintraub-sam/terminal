@@ -210,6 +210,7 @@ class Resource(BaseSchema):
 
 class DemandContract(BaseSchema):
     contract_class: str = Field(..., description="Contract class name")
+    enabled: bool = Field(True, description="Whether this contract is active")
     priority_weight: float = Field(1.0, ge=0.0, description="Priority for fulfillment, higher = more important")
     resource_multipliers: Dict[str, float] = Field(
         default_factory=dict,
