@@ -6,6 +6,7 @@ import os
 from typing import Any, Dict
 
 from terminal.compiler import compile_book, load_book, write_instance
+from terminal.report import compute_metrics, load_run, write_report_html, write_summary_json
 from terminal.schema import Book
 from terminal.solver import solve_instance, write_results
 
@@ -63,8 +64,47 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     print(f"Wrote {instance_output}")
     print(f"Wrote {results_output}")
+
+    if args.report:
+        metrics = compute_metrics(result.instance, results)
+        summary_path = os.path.join(args.out_dir, "summary.json")
+        html_path = os.path.join(args.out_dir, "report.html")
+        title = result.instance.get("scenario_id") or os.path.basename(
+            os.path.normpath(args.out_dir)
+        ) or "Scenario"
+        write_summary_json(metrics, summary_path)
+        write_report_html(metrics, html_path, title=title)
+        print(f"Wrote {summary_path}")
+        print(f"Wrote {html_path}")
     return 0
 
+
+def cmd_report(args: argparse.Namespace) -> int:
+    instance, results, instance_path, results_path = load_run(
+        run_dir=args.run_dir, instance_path=args.instance, results_path=args.results
+    )
+    metrics = compute_metrics(instance, results)
+
+    summary_path = args.summary
+    html_path = args.html
+    if args.run_dir:
+        if not summary_path:
+            summary_path = os.path.join(args.run_dir, "summary.json")
+        if not html_path:
+            html_path = os.path.join(args.run_dir, "report.html")
+
+    if summary_path:
+        write_summary_json(metrics, summary_path)
+        print(f"Wrote {summary_path}")
+
+    if html_path:
+        title = args.title or os.path.basename(os.path.dirname(instance_path) or "Scenario")
+        write_report_html(metrics, html_path, title=title)
+        print(f"Wrote {html_path}")
+
+    if not summary_path and not html_path:
+        raise ValueError("Specify --html/--summary or provide a run_dir to use defaults.")
+    return 0
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="desk")
@@ -89,7 +129,21 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("book", help="Path to book YAML")
     run.add_argument("--scenario", help="Path to scenario YAML")
     run.add_argument("--out-dir", default="out", help="Output directory")
+    run.add_argument(
+        "--report",
+        action="store_true",
+        help="Write report.html and summary.json alongside results",
+    )
     run.set_defaults(func=cmd_run)
+
+    report = sub.add_parser("report", help="Generate report HTML/JSON from a run")
+    report.add_argument("run_dir", nargs="?", help="Run directory containing instance.json/results.json")
+    report.add_argument("--instance", help="Path to instance.json")
+    report.add_argument("--results", help="Path to results.json")
+    report.add_argument("--html", help="Output HTML report path")
+    report.add_argument("--summary", help="Output summary JSON path")
+    report.add_argument("--title", help="Report title")
+    report.set_defaults(func=cmd_report)
 
     return parser
 

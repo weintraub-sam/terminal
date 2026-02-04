@@ -6,7 +6,7 @@ Lean MILP scaffolding for Regulus capacity scenarios. The only power here is the
 
 1. `uv sync`
 1. `desk validate book/base.yaml`
-1. `desk run book/base.yaml --scenario scenarios/carrollton_1w.yaml`
+1. `desk run book/base.yaml --scenario scenarios/carrollton_1w.yaml --report`
 
 **Core Inputs (book.yaml)**
 
@@ -49,6 +49,13 @@ Lean MILP scaffolding for Regulus capacity scenarios. The only power here is the
 
 - `instance.json`: fully expanded inputs, assumptions, and objective definition.
 - `results.json`: ship/backlog by contract, selected options, effective capacities, revenue, penalties.
+- `report.html`: interactive charts (demand vs ship, capacity vs usage, utilization) plus summary tables.
+- `summary.json`: derived metrics including bottlenecks and resource utilization.
+
+**Report**
+
+- `desk run book/base.yaml --report` writes `report.html` and `summary.json` into the run directory.
+- `desk report out/base` regenerates `out/base/report.html` and `out/base/summary.json`.
 
 **Mapping to QUESTIONS.md**
 
