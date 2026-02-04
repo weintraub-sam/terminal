@@ -170,9 +170,9 @@ class ScalarRange(BaseSchema):
             low, high = high, low
         if base < low or base > high:
             base = sorted([low, base, high])[1]
-        self.low = low
-        self.base = base
-        self.high = high
+        object.__setattr__(self, "low", low)
+        object.__setattr__(self, "base", base)
+        object.__setattr__(self, "high", high)
         return self
 
 
@@ -237,6 +237,9 @@ class Option(BaseSchema):
     earliest_start: str = Field(..., description="Earliest start quarter")
     latest_start: str = Field(..., description="Latest start quarter")
     exclusive_group: Optional[str] = Field(None, description="Mutually exclusive group ID")
+    exclusive_window: Optional["ExclusiveWindow"] = Field(
+        None, description="Optional time window for exclusivity within the group"
+    )
     deltas: Dict[str, List[float]] = Field(
         ...,
         description="Resource deltas as series relative to the option start quarter",
@@ -255,6 +258,16 @@ class Option(BaseSchema):
         return value
 
 
+class ExclusiveWindow(BaseSchema):
+    start: str = Field(..., description="Start quarter for exclusivity window")
+    end: str = Field(..., description="End quarter for exclusivity window")
+
+    @field_validator("start", "end", mode="before")
+    @classmethod
+    def normalize_quarters(cls, value: Any) -> Any:
+        return _normalize_period_key(value)
+
+
 class PatchOp(BaseSchema):
     op: str = Field(..., description="Patch op: replace | multiply | shift")
     path: str = Field(..., description="Patch path, e.g., demand[base].units.Q3.base")
@@ -264,7 +277,29 @@ class PatchOp(BaseSchema):
 class Scenario(BaseSchema):
     scenario_id: str = Field(..., description="Scenario ID")
     description: Optional[str] = Field(None, description="Scenario description")
+    risk_mode: Optional[str] = Field(None, description="Risk mode override")
+    objective: Optional[str] = Field(None, description="Objective override")
     ops: List[PatchOp] = Field(default_factory=list, description="Patch operations")
+
+    @field_validator("risk_mode")
+    @classmethod
+    def validate_risk_mode(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        value = value.strip().lower()
+        if value not in {"optimistic", "base", "conservative"}:
+            raise ValueError("risk_mode must be optimistic, base, or conservative.")
+        return value
+
+    @field_validator("objective")
+    @classmethod
+    def validate_objective(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        value = value.strip().lower()
+        if value not in {"max_ship", "min_cum_backlog"}:
+            raise ValueError("objective must be max_ship or min_cum_backlog.")
+        return value
 
 
 class PackScenario(BaseSchema):
@@ -298,6 +333,7 @@ class Book(BaseSchema):
             raise ValueError(
                 "meta.horizon_quarters must match the length of quarters."
             )
+        quarter_set = set(self.quarters)
         missing_components = [
             component_id
             for component_id in self.bom.components
@@ -310,5 +346,16 @@ class Book(BaseSchema):
                 if resource_id not in self.resources:
                     raise ValueError(
                         f"Option {option_id} references unknown resource {resource_id}."
+                    )
+            if option.exclusive_window:
+                start = option.exclusive_window.start
+                end = option.exclusive_window.end
+                if start not in quarter_set or end not in quarter_set:
+                    raise ValueError(
+                        f"Option {option_id} has exclusive_window outside quarters."
+                    )
+                if self.quarters.index(start) > self.quarters.index(end):
+                    raise ValueError(
+                        f"Option {option_id} has exclusive_window with start after end."
                     )
         return self

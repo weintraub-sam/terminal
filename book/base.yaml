@@ -1,0 +1,96 @@
+meta:
+  horizon_quarters: 8
+  sku_id: "SKU1"
+  currency: "USD"
+  created_at: "2026-02-04"
+
+quarters: [Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8]
+
+resources:
+  C1:
+    kind: component
+    name: "Metal body"
+    units: "units"
+    availability:
+      Q1: {low: 4000, base: 5000, high: 7000, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q2: {low: 4200, base: 5200, high: 7200, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q3: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q4: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q5: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q6: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q7: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q8: {low: 4500, base: 5500, high: 7500, units: "units", confidence: 0.5, provenance: "synthetic"}
+
+  C4:
+    kind: component
+    name: "Propellant"
+    units: "units"
+    availability:
+      Q1: {low: 6000, base: 7000, high: 9000, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q2: {low: 6000, base: 7000, high: 9000, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q3: {low: 5600, base: 6500, high: 8500, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q4: {low: 5200, base: 6000, high: 8200, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q5: {low: 5000, base: 5600, high: 8000, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q6: {low: 4800, base: 5200, high: 7800, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q7: {low: 4700, base: 5000, high: 7600, units: "units", confidence: 0.5, provenance: "synthetic"}
+      Q8: {low: 4700, base: 5000, high: 7600, units: "units", confidence: 0.5, provenance: "synthetic"}
+
+  capex:
+    kind: budget
+    name: "Capex budget"
+    units: "USD_millions"
+    availability:
+      Q1: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q2: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q3: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q4: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q5: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q6: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q7: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+      Q8: {low: 3, base: 5, high: 8, units: "USD_millions", confidence: 0.6, provenance: "synthetic"}
+
+bom:
+  components:
+    C1: 1.0
+    C4: 1.0
+
+demand:
+  base_contract:
+    contract_class: "M795_like"
+    priority_weight: 1.0
+    units:
+      Q1: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q2: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q3: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q4: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q5: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q6: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q7: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+      Q8: {low: 6000, base: 8000, high: 10000, units: "rounds", confidence: 0.6, provenance: "synthetic"}
+
+options:
+  carrollton_purchase:
+    type: "buy"
+    description: "Purchase metal parts from Carrollton"
+    earliest_start: Q1
+    latest_start: Q6
+    exclusive_group: "metal_source"
+    exclusive_window:
+      start: Q1
+      end: Q2
+    deltas:
+      C1: [0, 2400, 4000, 4000, 4000, 4000, 4000, 4000]
+      capex: [-3, -2, 0, 0, 0, 0, 0, 0]
+
+  mesquite_purchase:
+    type: "buy"
+    description: "Purchase metal parts from Mesquite"
+    earliest_start: Q1
+    latest_start: Q6
+    exclusive_group: "metal_source"
+    exclusive_window:
+      start: Q1
+      end: Q2
+    deltas:
+      C1: [0, 1800, 3200, 3200, 3200, 3200, 3200, 3200]
+      capex: [-4, -3, 0, 0, 0, 0, 0, 0]

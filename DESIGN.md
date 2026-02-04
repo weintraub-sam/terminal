@@ -75,6 +75,14 @@ This keeps:
 
 Build a terminal-style, offline “capacity desk” that turns a messy book of estimates into deterministic optimization results and explainability artifacts, enabling executives to compare build/acquire/partner/buy options under metal + propellant bottlenecks over 8 quarters.
 
+**Positioning (Explicit)**
+This is not a financial model. It is an operational feasibility and decision engine that translates investment choices into constrained throughput outcomes, and explains which constraints bind and why. The primary user job is to choose the option set that clears backlog fastest under lead-time, BOM, and budget limits, then stress-test it with scenarios.
+
+**Questions This Answers**
+- What happens to throughput/backlog when a specific supply source becomes available on a given lead time and ramp.
+- When a specific component (e.g., propellant) becomes the binding bottleneck and how much it limits shipments.
+- Whether a targeted investment (e.g., Pretis) clears existing backlog within capex and time constraints.
+
 ---
 
 ## 2) Non-Goals (Scope Guardrails)

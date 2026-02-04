@@ -1,0 +1,11 @@
+scenario_id: "carrollton_6m"
+description: "Carrollton metal purchase available after ~6 months (mapped to Q3 start)"
+risk_mode: "base"
+objective: "max_ship"
+ops:
+  - op: replace
+    path: options[carrollton_purchase].earliest_start
+    value: Q3
+  - op: replace
+    path: options[carrollton_purchase].latest_start
+    value: Q3
