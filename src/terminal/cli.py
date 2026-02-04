@@ -6,7 +6,15 @@ import os
 from typing import Any, Dict
 
 from terminal.compiler import compile_book, load_book, write_instance
-from terminal.report import compute_metrics, load_run, write_report_html, write_summary_json
+from terminal.report import (
+    build_report_data,
+    build_report_view,
+    load_run,
+    load_runs_manifest,
+    write_report_data_json,
+    write_report_html,
+    write_report_view_json,
+)
 from terminal.schema import Book
 from terminal.solver import solve_instance, write_results
 
@@ -51,6 +59,30 @@ def cmd_solve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _write_report_assets(out_dir: str, instance: Dict[str, Any], results: Dict[str, Any]) -> None:
+    report_data = build_report_data(instance, results)
+    data_path = os.path.join(out_dir, "report_data.json")
+    view_path = os.path.join(out_dir, "report_view.json")
+    html_path = os.path.join(out_dir, "report.html")
+    title = instance.get("scenario_id") or os.path.basename(os.path.normpath(out_dir)) or "Scenario"
+
+    write_report_data_json(report_data, data_path)
+    view_spec = build_report_view(title)
+    write_report_view_json(view_path, view_spec=view_spec, title=title)
+    runs_manifest = load_runs_manifest(os.path.join(out_dir, "runs.json"), out_dir)
+    write_report_html(
+        html_path,
+        title=title,
+        report_data=report_data,
+        view_spec=view_spec,
+        runs_manifest=runs_manifest,
+    )
+
+    print(f"Wrote {data_path}")
+    print(f"Wrote {view_path}")
+    print(f"Wrote {html_path}")
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     result = compile_book(args.book, args.scenario)
     instance_output = os.path.join(args.out_dir, "instance.json")
@@ -66,16 +98,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(f"Wrote {results_output}")
 
     if args.report:
-        metrics = compute_metrics(result.instance, results)
-        summary_path = os.path.join(args.out_dir, "summary.json")
-        html_path = os.path.join(args.out_dir, "report.html")
-        title = result.instance.get("scenario_id") or os.path.basename(
-            os.path.normpath(args.out_dir)
-        ) or "Scenario"
-        write_summary_json(metrics, summary_path)
-        write_report_html(metrics, html_path, title=title)
-        print(f"Wrote {summary_path}")
-        print(f"Wrote {html_path}")
+        _write_report_assets(args.out_dir, result.instance, results)
     return 0
 
 
@@ -83,28 +106,17 @@ def cmd_report(args: argparse.Namespace) -> int:
     instance, results, instance_path, results_path = load_run(
         run_dir=args.run_dir, instance_path=args.instance, results_path=args.results
     )
-    metrics = compute_metrics(instance, results)
 
-    summary_path = args.summary
-    html_path = args.html
-    if args.run_dir:
-        if not summary_path:
-            summary_path = os.path.join(args.run_dir, "summary.json")
-        if not html_path:
-            html_path = os.path.join(args.run_dir, "report.html")
+    out_dir = args.out_dir
+    if not out_dir:
+        if args.run_dir:
+            out_dir = args.run_dir
+        else:
+            out_dir = os.path.dirname(instance_path) or "."
 
-    if summary_path:
-        write_summary_json(metrics, summary_path)
-        print(f"Wrote {summary_path}")
-
-    if html_path:
-        title = args.title or os.path.basename(os.path.dirname(instance_path) or "Scenario")
-        write_report_html(metrics, html_path, title=title)
-        print(f"Wrote {html_path}")
-
-    if not summary_path and not html_path:
-        raise ValueError("Specify --html/--summary or provide a run_dir to use defaults.")
+    _write_report_assets(out_dir, instance, results)
     return 0
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="desk")
@@ -132,17 +144,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--report",
         action="store_true",
-        help="Write report.html and summary.json alongside results",
+        help="Write report_data.json, report_view.json, and report.html",
     )
     run.set_defaults(func=cmd_run)
 
-    report = sub.add_parser("report", help="Generate report HTML/JSON from a run")
+    report = sub.add_parser("report", help="Generate report assets from a run")
     report.add_argument("run_dir", nargs="?", help="Run directory containing instance.json/results.json")
     report.add_argument("--instance", help="Path to instance.json")
     report.add_argument("--results", help="Path to results.json")
-    report.add_argument("--html", help="Output HTML report path")
-    report.add_argument("--summary", help="Output summary JSON path")
-    report.add_argument("--title", help="Report title")
+    report.add_argument("--out-dir", help="Output directory (defaults to run_dir)")
     report.set_defaults(func=cmd_report)
 
     return parser

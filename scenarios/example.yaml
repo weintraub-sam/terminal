@@ -1,0 +1,8 @@
+scenario_id: "metal_carrollton_early"
+ops:
+  - op: replace
+    path: options[metal_carrollton].earliest_start
+    value: "2026-01"
+  - op: replace
+    path: options[metal_carrollton].latest_start
+    value: "2026-01"
