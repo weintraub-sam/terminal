@@ -6,24 +6,24 @@ Lean MILP scaffolding for Regulus capacity scenarios. The only power here is the
 
 1. `uv sync`
 1. `desk validate book/base.yaml`
-1. `desk run book/base.yaml --scenario scenarios/carrollton_1w.yaml --report`
+1. `desk run book/base.yaml --scenario scenarios/example.yaml --report`
 
 **Core Inputs (book.yaml)**
 
 - `assumptions`: list of business assumptions (strings). These are carried into the instance output.
 - `objective`: `max_ship`, `min_cum_backlog`, or `max_revenue`.
-- `quarters`: ordered periods (e.g., `Q1..Q8`).
-- `resources`: capacity constraints. Each resource has `kind` (`component`, `constraint`, `budget`, `stock`) and `availability` by period.
-- `resources[*].unit_cost`: optional per-unit cost series (used in `max_revenue`).
+- `periods`: ordered periods (e.g., `2026-01` .. `2028-12`).
+- `resources`: capacity constraints. Each resource has `kind` (`component`, `constraint`, `budget`, `stock`) and `availability` by period (list aligned to `periods`).
+- `resources[*].unit_cost`: optional per-unit cost series (list aligned to `periods`).
 - `bom`: per-unit component usage for the base SKU.
-- `demand`: contracts. Each contract has `units` by period, optional `unit_revenue`, optional `late_penalty`, optional `resource_multipliers`, optional `selectable`, and optional `downpayment` (resource deltas applied if accepted).
-- `options`: capacity ramps. Each option has `earliest_start`, `latest_start`, optional `exclusive_group`, optional `requires`, optional `requires_selected`, optional `enabled`, optional `must_select`, optional `option_cost`, and `deltas` by resource.
+- `demand`: contracts. Each contract has `units` by period (list aligned to `periods`), optional `unit_revenue`, optional `late_penalty`, optional `resource_multipliers`, and optional `selectable`.
+- `options`: capacity ramps. Each option has `earliest_start`, `latest_start`, optional `exclusive_group`, optional `requires`, optional `enabled`, optional `must_select`, and `deltas` by resource.
 
 **Scenario Inputs (scenario.yaml)**
 
 - `scenario_id`: identifier.
 - `objective`: optional override of the book objective.
-- `ops`: patch operations (`replace`, `multiply`, `shift`) applied to the book before validation.
+- `ops`: patch operations (`replace`, `shift`) applied to the book before validation.
 
 **Constraints (Model Assumptions)**
 
@@ -35,9 +35,7 @@ Lean MILP scaffolding for Regulus capacity scenarios. The only power here is the
 - Options start at most once, within their start window.
 - Exclusive groups allow at most one start.
 - `requires` enforces prerequisite option timing.
-- `requires_selected` enforces co-selection (no timing order).
-- `option_cost` is an objective penalty applied if the option is selected.
-- If a contract is `selectable`, demand and downpayment only apply if the solver accepts it.
+- If a contract is `selectable`, demand only applies if the solver accepts it.
 
 **Objectives**
 
@@ -59,7 +57,7 @@ Lean MILP scaffolding for Regulus capacity scenarios. The only power here is the
 
 **Mapping to QUESTIONS.md**
 
-- Carrollton/Mesquite timing: patch `options[carrollton_purchase].earliest_start/latest_start`.
+- Supplier timing: patch `options[metal_carrollton].earliest_start/latest_start` (or equivalent option IDs).
 - USG contract: add a new contract with `units` and `unit_revenue`.
 - Propellant bottleneck: compare `effective_capacities` vs implied usage from `ship_by_contract` + BOM.
 - Pretis investment: add option deltas and evaluate backlog clearance by period.

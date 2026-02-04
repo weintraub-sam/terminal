@@ -109,7 +109,7 @@ def compute_resource_usage(
     instance: Dict[str, Any],
     results: Dict[str, Any],
 ) -> Dict[str, List[float]]:
-    quarters = results.get("quarters") or instance["quarters"]
+    periods = results.get("periods") or instance["periods"]
     demand = instance["demand"]
     resources = instance["resources"]
     bom = instance.get("bom", {})
@@ -121,7 +121,7 @@ def compute_resource_usage(
         if kind not in ("component", "constraint"):
             continue
         usage_series: List[float] = []
-        for t in range(len(quarters)):
+        for t in range(len(periods)):
             total = 0.0
             for contract_id, contract in demand.items():
                 ship_series = ship_by_contract.get(contract_id, [])
@@ -142,7 +142,7 @@ def compute_resource_usage(
 
 
 def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str, Any]:
-    quarters = results.get("quarters") or instance["quarters"]
+    periods = results.get("periods") or instance["periods"]
     ship = results.get("ship", [])
     backlog = results.get("backlog", [])
     demand = results.get("total_demand", [])
@@ -165,8 +165,8 @@ def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[s
         utilization[resource_id] = util_series
         slack[resource_id] = slack_series
 
-    bottleneck_by_quarter = []
-    for idx, quarter in enumerate(quarters):
+    bottleneck_by_period = []
+    for idx, period in enumerate(periods):
         min_resource = None
         min_slack = None
         min_util = None
@@ -182,9 +182,9 @@ def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[s
                 util_series = utilization.get(resource_id, [])
                 min_util = util_series[idx] if idx < len(util_series) else None
         if min_resource is not None:
-            bottleneck_by_quarter.append(
+            bottleneck_by_period.append(
                 {
-                    "quarter": quarter,
+                    "period": period,
                     "resource": min_resource,
                     "slack": min_slack,
                     "utilization": min_util,
@@ -192,7 +192,7 @@ def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[s
             )
 
     bottleneck_counts: Dict[str, int] = {}
-    for entry in bottleneck_by_quarter:
+    for entry in bottleneck_by_period:
         resource = entry["resource"]
         bottleneck_counts[resource] = bottleneck_counts.get(resource, 0) + 1
     primary_bottleneck = None
@@ -204,7 +204,7 @@ def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[s
     manifest = instance.get("manifest", {}) or {}
 
     metrics = {
-        "quarters": quarters,
+        "periods": periods,
         "ship": ship,
         "backlog": backlog,
         "total_demand": demand,
@@ -218,7 +218,7 @@ def compute_metrics(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[s
         "resource_capacity": capacities,
         "resource_utilization": utilization,
         "resource_slack": slack,
-        "bottleneck_by_quarter": bottleneck_by_quarter,
+        "bottleneck_by_period": bottleneck_by_period,
         "bottleneck_counts": bottleneck_counts,
         "primary_bottleneck": primary_bottleneck,
         "total_revenue": results.get("total_revenue"),
@@ -242,7 +242,7 @@ def _render_table(headers: List[str], rows: List[List[str]]) -> str:
 
 
 def _figure_shipments(metrics: Dict[str, Any]) -> go.Figure:
-    quarters = metrics["quarters"]
+    periods = metrics["periods"]
     ship = metrics["ship"]
     demand = metrics["total_demand"]
     backlog = metrics["backlog"]
@@ -250,34 +250,34 @@ def _figure_shipments(metrics: Dict[str, Any]) -> go.Figure:
     fig = make_subplots(specs=[[{"secondary_y": True}]])
     fig.add_trace(
         go.Scatter(
-            x=quarters,
+            x=periods,
             y=demand,
             name="Demand",
             mode="lines+markers",
             line=dict(color="#0ea5e9", width=3),
             marker=dict(size=6),
-            hovertemplate="Quarter %{x}<br>Demand %{y:,.0f}<extra></extra>",
+            hovertemplate="Period %{x}<br>Demand %{y:,.0f}<extra></extra>",
         )
     )
     fig.add_trace(
         go.Scatter(
-            x=quarters,
+            x=periods,
             y=ship,
             name="Ship",
             mode="lines+markers",
             line=dict(color="#22c55e", width=3),
             marker=dict(size=6),
-            hovertemplate="Quarter %{x}<br>Ship %{y:,.0f}<extra></extra>",
+            hovertemplate="Period %{x}<br>Ship %{y:,.0f}<extra></extra>",
         )
     )
     fig.add_trace(
         go.Bar(
-            x=quarters,
+            x=periods,
             y=backlog,
             name="Backlog",
             opacity=0.35,
             marker=dict(color="#f59e0b"),
-            hovertemplate="Quarter %{x}<br>Backlog %{y:,.0f}<extra></extra>",
+            hovertemplate="Period %{x}<br>Backlog %{y:,.0f}<extra></extra>",
         ),
         secondary_y=True,
     )
@@ -287,7 +287,7 @@ def _figure_shipments(metrics: Dict[str, Any]) -> go.Figure:
 
 
 def _figure_capacity(metrics: Dict[str, Any]) -> go.Figure:
-    quarters = metrics["quarters"]
+    periods = metrics["periods"]
     usage = metrics["resource_usage"]
     capacities = metrics["resource_capacity"]
 
@@ -301,23 +301,23 @@ def _figure_capacity(metrics: Dict[str, Any]) -> go.Figure:
         color = RESOURCE_PALETTE[idx % len(RESOURCE_PALETTE)]
         fig.add_trace(
             go.Scatter(
-                x=quarters,
+                x=periods,
                 y=cap_series,
                 name=f"{resource_id} Capacity",
                 mode="lines",
                 line=dict(color=color, width=2, dash="dash"),
-                hovertemplate="Quarter %{x}<br>Capacity %{y:,.0f}<extra></extra>",
+                hovertemplate="Period %{x}<br>Capacity %{y:,.0f}<extra></extra>",
             )
         )
         fig.add_trace(
             go.Scatter(
-                x=quarters,
+                x=periods,
                 y=series,
                 name=f"{resource_id} Usage",
                 mode="lines+markers",
                 line=dict(color=color, width=3),
                 marker=dict(size=6),
-                hovertemplate="Quarter %{x}<br>Usage %{y:,.0f}<extra></extra>",
+                hovertemplate="Period %{x}<br>Usage %{y:,.0f}<extra></extra>",
             )
         )
     _apply_figure_style(fig, "Component/Constraint Capacity vs Usage", "Units")
@@ -325,7 +325,7 @@ def _figure_capacity(metrics: Dict[str, Any]) -> go.Figure:
 
 
 def _figure_utilization(metrics: Dict[str, Any]) -> go.Figure:
-    quarters = metrics["quarters"]
+    periods = metrics["periods"]
     utilization = metrics["resource_utilization"]
     fig = go.Figure()
     resource_ids = sorted(utilization.keys())
@@ -334,13 +334,13 @@ def _figure_utilization(metrics: Dict[str, Any]) -> go.Figure:
         color = RESOURCE_PALETTE[idx % len(RESOURCE_PALETTE)]
         fig.add_trace(
             go.Scatter(
-                x=quarters,
+                x=periods,
                 y=series,
                 name=f"{resource_id} Utilization",
                 mode="lines+markers",
                 line=dict(color=color, width=3),
                 marker=dict(size=6),
-                hovertemplate="Quarter %{x}<br>Utilization %{y:.2f}<extra></extra>",
+                hovertemplate="Period %{x}<br>Utilization %{y:.2f}<extra></extra>",
             )
         )
     fig.add_hline(
@@ -357,7 +357,7 @@ def _figure_utilization(metrics: Dict[str, Any]) -> go.Figure:
 
 
 def _figure_heatmap(metrics: Dict[str, Any]) -> go.Figure:
-    quarters = metrics["quarters"]
+    periods = metrics["periods"]
     utilization = metrics["resource_utilization"]
     if not utilization:
         return go.Figure()
@@ -376,7 +376,7 @@ def _figure_heatmap(metrics: Dict[str, Any]) -> go.Figure:
         data=[
             go.Heatmap(
                 z=z,
-                x=quarters,
+                x=periods,
                 y=resource_ids,
                 colorscale=[
                     [0.0, "#e2e8f0"],
@@ -385,7 +385,7 @@ def _figure_heatmap(metrics: Dict[str, Any]) -> go.Figure:
                 ],
                 zmin=0,
                 zmax=1,
-                hovertemplate="Resource %{y}<br>Quarter %{x}<br>Utilization %{z:.2f}<extra></extra>",
+                hovertemplate="Resource %{y}<br>Period %{x}<br>Utilization %{z:.2f}<extra></extra>",
             )
         ]
     )
@@ -424,20 +424,20 @@ def write_report_html(
 
     bottleneck_rows = [
         [
-            entry["quarter"],
+            entry["period"],
             entry["resource"],
             _format_float(entry["slack"]),
             _format_float(entry.get("utilization")),
         ]
-        for entry in metrics.get("bottleneck_by_quarter", [])
+        for entry in metrics.get("bottleneck_by_period", [])
     ]
     if not bottleneck_rows:
         bottleneck_rows = [["-", "-", "-", "-"]]
 
     summary_table = _render_table(["Metric", "Value"], summary_rows)
-    options_table = _render_table(["Option", "Start Quarter"], option_rows)
+    options_table = _render_table(["Option", "Start Period"], option_rows)
     bottleneck_table = _render_table(
-        ["Quarter", "Resource", "Slack", "Utilization"], bottleneck_rows
+        ["Period", "Resource", "Slack", "Utilization"], bottleneck_rows
     )
 
     selected_options = metrics.get("selected_options", {})
@@ -450,7 +450,7 @@ def write_report_html(
         options_chips = "<span class='muted'>No options selected</span>"
 
     bottleneck_counts = metrics.get("bottleneck_counts", {}) or {}
-    total_quarters = len(metrics.get("quarters") or [])
+    total_periods = len(metrics.get("periods") or [])
     if bottleneck_counts:
         bottleneck_summary_rows = []
         for resource_id, count in sorted(
@@ -458,7 +458,7 @@ def write_report_html(
         ):
             bottleneck_summary_rows.append(
                 f"<div class='stat-row'><span>{resource_id}</span>"
-                f"<span>{count}/{total_quarters} quarters</span></div>"
+                f"<span>{count}/{total_periods} periods</span></div>"
             )
         bottleneck_summary_html = "".join(bottleneck_summary_rows)
     else:
@@ -466,7 +466,7 @@ def write_report_html(
 
     primary_bottleneck = metrics.get("primary_bottleneck")
     primary_bottleneck_label = (
-        f"{primary_bottleneck} ({bottleneck_counts.get(primary_bottleneck, 0)}/{total_quarters})"
+        f"{primary_bottleneck} ({bottleneck_counts.get(primary_bottleneck, 0)}/{total_periods})"
         if primary_bottleneck
         else "-"
     )
@@ -481,7 +481,7 @@ def write_report_html(
         ("End Backlog", _format_compact(metrics.get("end_backlog")), "units"),
         ("Total Revenue", _format_compact(metrics.get("total_revenue")), "value"),
         ("Objective Value", _format_compact(metrics.get("objective_value")), objective),
-        ("Primary Bottleneck", primary_bottleneck_label, "quarters"),
+        ("Primary Bottleneck", primary_bottleneck_label, "periods"),
     ]
     kpi_html = "".join(
         "<div class='kpi-card'>"

@@ -1,9 +1,0 @@
-scenario_id: "carrollton_6m"
-objective: "max_ship"
-ops:
-  - op: replace
-    path: options[carrollton_purchase].earliest_start
-    value: Q3
-  - op: replace
-    path: options[carrollton_purchase].latest_start
-    value: Q3

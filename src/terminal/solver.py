@@ -13,8 +13,8 @@ def _choose_solver() -> pulp.LpSolver:
     return pulp.PULP_CBC_CMD(msg=False)
 
 
-def _quarter_index(quarters: List[str]) -> Dict[str, int]:
-    return {q: i for i, q in enumerate(quarters)}
+def _period_index(periods: List[str]) -> Dict[str, int]:
+    return {period: i for i, period in enumerate(periods)}
 
 
 def _objective_definition(objective: str) -> str:
@@ -32,10 +32,10 @@ def _objective_definition(objective: str) -> str:
 
 
 def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
-    quarters = instance["quarters"]
-    horizon = len(quarters)
+    periods = instance["periods"]
+    horizon = len(periods)
     range_horizon = range(horizon)
-    q_index = _quarter_index(quarters)
+    p_index = _period_index(periods)
 
     resources = instance["resources"]
     bom = instance["bom"]
@@ -137,8 +137,8 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     start_vars = {}
     for option_id in option_ids:
         option = options[option_id]
-        earliest = q_index[option["earliest_start"]]
-        latest = q_index[option["latest_start"]]
+        earliest = p_index[option["earliest_start"]]
+        latest = p_index[option["latest_start"]]
         for t in range_horizon:
             var = pulp.LpVariable(f"start_{option_id}_{t}", lowBound=0, upBound=1, cat="Binary")
             if not option.get("enabled", True) or t < earliest or t > latest:
@@ -172,13 +172,8 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
                 prob += start_vars[(option_id, t)] <= pulp.lpSum(
                     start_vars[(required_id, tau)] for tau in range(0, t + 1)
                 )
-        for required_id in option.get("requires_selected", []) or []:
-            prob += pulp.lpSum(start_vars[(option_id, t)] for t in range_horizon) <= pulp.lpSum(
-                start_vars[(required_id, t)] for t in range_horizon
-            )
-
-    def _effective_capacity(resource_id: str, quarter: int) -> pulp.LpAffineExpression:
-        base = resources[resource_id]["availability"][quarter]
+    def _effective_capacity(resource_id: str, period_idx: int) -> pulp.LpAffineExpression:
+        base = resources[resource_id]["availability"][period_idx]
         expr = base
         for option_id in option_ids:
             option = options[option_id]
@@ -186,18 +181,12 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
             if not series:
                 continue
             for start in range_horizon:
-                if quarter < start:
+                if period_idx < start:
                     continue
-                offset = quarter - start
+                offset = period_idx - start
                 if offset >= len(series):
                     continue
                 expr += start_vars[(option_id, start)] * series[offset]
-        for contract_id in contract_ids:
-            downpayment = demand_contracts[contract_id].get("downpayment", {}).get(resource_id)
-            if not downpayment:
-                continue
-            accept = accept_vars.get(contract_id, 1.0)
-            expr += accept * downpayment[quarter]
         return expr
 
     for t in range_horizon:
@@ -272,16 +261,6 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
             - component_cost_expr
         )
 
-    option_cost_expr = pulp.lpSum(
-        (options[option_id].get("option_cost", 0.0) or 0.0)
-        * pulp.lpSum(start_vars[(option_id, t)] for t in range_horizon)
-        for option_id in option_ids
-    )
-    if objective == "min_cum_backlog":
-        primary_expr = primary_expr + option_cost_expr
-    else:
-        primary_expr = primary_expr - option_cost_expr
-
     prob.setObjective(primary_expr)
 
     solver = _choose_solver()
@@ -331,7 +310,7 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
                 pulp.value(start_vars[(option_id, t)])
                 and pulp.value(start_vars[(option_id, t)]) > 0.5
             ):
-                chosen = quarters[t]
+                chosen = periods[t]
                 break
         selected_options[option_id] = chosen
 
@@ -349,9 +328,9 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     penalty_by_contract: Dict[str, float] = {}
     cost_by_contract: Dict[str, float] = {}
     cost_by_resource: Dict[str, float] = {rid: 0.0 for rid in component_resources}
-    revenue_by_quarter = [0.0 for _ in range_horizon]
-    penalty_by_quarter = [0.0 for _ in range_horizon]
-    cost_by_quarter = [0.0 for _ in range_horizon]
+    revenue_by_period = [0.0 for _ in range_horizon]
+    penalty_by_period = [0.0 for _ in range_horizon]
+    cost_by_period = [0.0 for _ in range_horizon]
     for contract_id in contract_ids:
         prices = unit_revenue[contract_id]
         penalties = late_penalty[contract_id]
@@ -365,8 +344,8 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
             penalty = backlog_contract[idx] * penalties[idx]
             contract_revenue += value
             contract_penalty += penalty
-            revenue_by_quarter[idx] += value
-            penalty_by_quarter[idx] += penalty
+            revenue_by_period[idx] += value
+            penalty_by_period[idx] += penalty
             if shipped_contract[idx] > 0:
                 for component_id in component_resources:
                     units_per_sku = float(bom.get(component_id, 0.0))
@@ -380,7 +359,7 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
                     cost = usage * unit_cost[component_id][idx]
                     contract_cost += cost
                     cost_by_resource[component_id] += cost
-                    cost_by_quarter[idx] += cost
+                    cost_by_period[idx] += cost
         revenue_by_contract[contract_id] = contract_revenue
         penalty_by_contract[contract_id] = contract_penalty
         cost_by_contract[contract_id] = contract_cost
@@ -388,18 +367,12 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
         total_penalty += contract_penalty
         total_cost += contract_cost
 
-    option_cost_total = sum(
-        (options[option_id].get("option_cost", 0.0) or 0.0)
-        for option_id, chosen in selected_options.items()
-        if chosen is not None
-    )
-
     results = {
         "status": status,
         "objective": primary_value,
         "objective_name": objective,
         "objective_definition": _objective_definition(objective),
-        "quarters": quarters,
+        "periods": periods,
         "total_demand": total_demand,
         "ship": shipped,
         "ship_by_contract": ship_by_contract,
@@ -409,14 +382,13 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
         "total_revenue": total_revenue,
         "total_penalty": total_penalty,
         "total_cost": total_cost,
-        "option_cost": option_cost_total,
-        "net_value": total_revenue - total_penalty - total_cost - option_cost_total,
+        "net_value": total_revenue - total_penalty - total_cost,
         "revenue_by_contract": revenue_by_contract,
         "penalty_by_contract": penalty_by_contract,
         "cost_by_contract": cost_by_contract,
-        "revenue_by_quarter": revenue_by_quarter,
-        "penalty_by_quarter": penalty_by_quarter,
-        "cost_by_quarter": cost_by_quarter,
+        "revenue_by_period": revenue_by_period,
+        "penalty_by_period": penalty_by_period,
+        "cost_by_period": cost_by_period,
         "cost_by_resource": cost_by_resource,
         "selected_options": selected_options,
         "effective_capacities": effective_capacities,

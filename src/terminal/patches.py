@@ -76,20 +76,6 @@ def _apply_replace(container: Any, key: str, value: Any) -> None:
     raise KeyError("Replace target is not indexable")
 
 
-def _apply_multiply(container: Any, key: str, value: float) -> None:
-    if isinstance(container, dict):
-        target = container[key]
-    else:
-        target = container[int(key)]
-    if isinstance(target, list):
-        _apply_replace(container, key, [item * value for item in target])
-        return
-    if isinstance(target, (int, float)):
-        _apply_replace(container, key, target * value)
-        return
-    raise ValueError("Multiply op only supports numeric or list values.")
-
-
 def _apply_shift(container: Any, key: str, offset: int) -> None:
     target = container[key] if isinstance(container, dict) else container[int(key)]
     if not isinstance(target, list):
@@ -111,8 +97,6 @@ def apply_ops(data: Dict[str, Any], ops: Iterable[PatchOp | Dict[str, Any]]) -> 
         container, key = _resolve_path(patched, tokens)
         if op.op == "replace":
             _apply_replace(container, key, op.value)
-        elif op.op == "multiply":
-            _apply_multiply(container, key, float(op.value))
         elif op.op == "shift":
             _apply_shift(container, key, int(op.value))
         else:
