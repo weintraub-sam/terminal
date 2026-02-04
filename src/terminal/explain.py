@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List
 
+BINDING_THRESHOLD = 0.98
+
 
 def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str, Any]:
     quarters = instance["quarters"]
@@ -15,19 +17,19 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
     binding: Dict[str, List[str]] = {}
     usage: Dict[str, List[float]] = {}
     slack: Dict[str, List[float]] = {}
-    binding_threshold = 0.98
 
     for resource_id, resource in resources.items():
         kind = resource["kind"]
-        series = effective[resource_id]
+        capacity_series = effective[resource_id]
         usage_series: List[float] = []
         slack_series: List[float] = []
         units_per_sku = float(bom.get(resource_id, 0.0))
-        for idx, capacity in enumerate(series):
+        for idx, capacity in enumerate(capacity_series):
+            production_value = production[idx]
             if kind == "component":
-                used = production[idx] * units_per_sku
+                used = production_value * units_per_sku
             elif kind == "constraint":
-                used = production[idx]
+                used = production_value
             else:
                 used = 0.0
             usage_series.append(used)
@@ -39,16 +41,13 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
             continue
         util_series: List[float] = []
         binding_quarters: List[str] = []
-        for idx, capacity in enumerate(series):
+        for idx, capacity in enumerate(capacity_series):
             if capacity <= 0:
                 util = 0.0
             else:
-                if kind == "component":
-                    util = (production[idx] * units_per_sku) / capacity
-                else:
-                    util = production[idx] / capacity
+                util = usage_series[idx] / capacity
             util_series.append(util)
-            if util >= binding_threshold:
+            if util >= BINDING_THRESHOLD:
                 binding_quarters.append(quarters[idx])
         utilization[resource_id] = util_series
         binding[resource_id] = binding_quarters
@@ -69,7 +68,7 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
         "slack": slack,
         "utilization": utilization,
         "binding_resources": binding,
-        "binding_threshold": binding_threshold,
+        "binding_threshold": BINDING_THRESHOLD,
         "slack_notes": {
             "budget": "Reported as net available budget (effective capacity)."
         },

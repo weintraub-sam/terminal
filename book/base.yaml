@@ -94,3 +94,16 @@ options:
     deltas:
       C1: [0, 1800, 3200, 3200, 3200, 3200, 3200, 3200]
       capex: [-4, -3, 0, 0, 0, 0, 0, 0]
+
+  pretis_expand:
+    type: "partner"
+    description: "Pretis expansion using shared long-lead equipment"
+    earliest_start: Q1
+    latest_start: Q6
+    exclusive_group: "metal_source"
+    exclusive_window:
+      start: Q1
+      end: Q2
+    deltas:
+      C1: [0, 2000, 3500, 3500, 3500, 3500, 3500, 3500]
+      capex: [-5, -2, 0, 0, 0, 0, 0, 0]

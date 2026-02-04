@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -53,7 +54,11 @@ def _normalize_period_key(key: Any) -> str:
     if not match:
         return text
     quarter = match.group("q")
-    return f"Q{quarter}"
+    year = match.group("year")
+    if not year:
+        return f"Q{quarter}"
+    prefix = "FY" if compact.upper().startswith("FY") else ""
+    return f"{prefix}{year}-Q{quarter}"
 
 
 def _coerce_scalar_range(value: Any, default_units: Optional[str] = None) -> "ScalarRange":
@@ -92,25 +97,23 @@ def _coerce_series(value: Any, default_units: Optional[str] = None) -> Dict[str,
     return value
 
 
+def _parse_numeric_series(values: Iterable[Any]) -> List[float]:
+    parsed: List[float] = []
+    for raw in values:
+        number = _parse_number(raw)
+        if not isinstance(number, (int, float)):
+            raise ValueError("Option delta series values must be numeric.")
+        parsed.append(float(number))
+    return parsed
+
+
 def _coerce_delta_series(value: Any) -> List[float]:
     if value is None:
         return []
     if isinstance(value, (list, tuple)):
-        parsed: List[float] = []
-        for raw in value:
-            number = _parse_number(raw)
-            if not isinstance(number, (int, float)):
-                raise ValueError("Option delta series values must be numeric.")
-            parsed.append(float(number))
-        return parsed
+        return _parse_numeric_series(value)
     if isinstance(value, dict):
-        parsed = []
-        for raw in value.values():
-            number = _parse_number(raw)
-            if not isinstance(number, (int, float)):
-                raise ValueError("Option delta series values must be numeric.")
-            parsed.append(float(number))
-        return parsed
+        return _parse_numeric_series(value.values())
     number = _parse_number(value)
     if isinstance(number, (int, float)):
         return [float(number)]
@@ -330,10 +333,15 @@ class Book(BaseSchema):
     @model_validator(mode="after")
     def validate_book(self) -> "Book":
         if self.meta.horizon_quarters != len(self.quarters):
+            raise ValueError("meta.horizon_quarters must match the length of quarters.")
+        quarter_counts = Counter(self.quarters)
+        duplicates = [quarter for quarter, count in quarter_counts.items() if count > 1]
+        if duplicates:
             raise ValueError(
-                "meta.horizon_quarters must match the length of quarters."
+                f"quarters must be unique after normalization; duplicates: {duplicates}"
             )
         quarter_set = set(self.quarters)
+        q_index = {quarter: idx for idx, quarter in enumerate(self.quarters)}
         missing_components = [
             component_id
             for component_id in self.bom.components
@@ -341,12 +349,40 @@ class Book(BaseSchema):
         ]
         if missing_components:
             raise ValueError(f"BOM references unknown resources: {missing_components}")
+        missing_availability: Dict[str, List[str]] = {}
+        for resource_id, resource in self.resources.items():
+            missing = quarter_set.difference(resource.availability)
+            if missing:
+                missing_availability[resource_id] = sorted(missing)
+        if missing_availability:
+            raise ValueError(
+                "Resources missing availability entries for quarters: "
+                f"{missing_availability}"
+            )
+        missing_demand: Dict[str, List[str]] = {}
+        for contract_id, contract in self.demand.items():
+            missing = quarter_set.difference(contract.units)
+            if missing:
+                missing_demand[contract_id] = sorted(missing)
+        if missing_demand:
+            raise ValueError(
+                "Demand contracts missing unit entries for quarters: "
+                f"{missing_demand}"
+            )
         for option_id, option in self.options.items():
             for resource_id in option.deltas:
                 if resource_id not in self.resources:
                     raise ValueError(
                         f"Option {option_id} references unknown resource {resource_id}."
                     )
+            if option.earliest_start not in quarter_set or option.latest_start not in quarter_set:
+                raise ValueError(
+                    f"Option {option_id} has start outside quarters."
+                )
+            if q_index[option.earliest_start] > q_index[option.latest_start]:
+                raise ValueError(
+                    f"Option {option_id} has earliest_start after latest_start."
+                )
             if option.exclusive_window:
                 start = option.exclusive_window.start
                 end = option.exclusive_window.end
@@ -354,7 +390,7 @@ class Book(BaseSchema):
                     raise ValueError(
                         f"Option {option_id} has exclusive_window outside quarters."
                     )
-                if self.quarters.index(start) > self.quarters.index(end):
+                if q_index[start] > q_index[end]:
                     raise ValueError(
                         f"Option {option_id} has exclusive_window with start after end."
                     )

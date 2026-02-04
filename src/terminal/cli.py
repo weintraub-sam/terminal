@@ -3,12 +3,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from terminal.compiler import compile_book, load_book, write_instance
 from terminal.explain import build_explain, write_explain
 from terminal.schema import Book
 from terminal.solver import solve_instance, write_results
+
+DEFAULT_INSTANCE_PATH = "out/instance.json"
+DEFAULT_RESULTS_PATH = "out/results.json"
+DEFAULT_EXPLAIN_PATH = "out/explain.json"
+QUESTION_CARROLLTON_TIMING = "carrollton-timing"
+CARROLLTON_SCENARIOS = [
+    "scenarios/carrollton_1w.yaml",
+    "scenarios/carrollton_1m.yaml",
+    "scenarios/carrollton_6m.yaml",
+]
 
 
 def _ensure_parent_dir(path: str) -> None:
@@ -31,7 +41,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_compile(args: argparse.Namespace) -> int:
     result = compile_book(args.book, args.scenario)
-    output = args.out or "out/instance.json"
+    output = args.out or DEFAULT_INSTANCE_PATH
     _ensure_parent_dir(output)
     write_instance(result.instance, output)
     print(f"Wrote {output}")
@@ -41,7 +51,7 @@ def cmd_compile(args: argparse.Namespace) -> int:
 def cmd_solve(args: argparse.Namespace) -> int:
     instance = _load_json(args.instance)
     results = solve_instance(instance)
-    output = args.out or "out/results.json"
+    output = args.out or DEFAULT_RESULTS_PATH
     _ensure_parent_dir(output)
     write_results(results, output)
     print(f"Wrote {output}")
@@ -52,7 +62,7 @@ def cmd_explain(args: argparse.Namespace) -> int:
     instance = _load_json(args.instance)
     results = _load_json(args.results)
     explain = build_explain(instance, results)
-    output = args.out or "out/explain.json"
+    output = args.out or DEFAULT_EXPLAIN_PATH
     _ensure_parent_dir(output)
     write_explain(explain, output)
     print(f"Wrote {output}")
@@ -139,17 +149,11 @@ def cmd_question(args: argparse.Namespace) -> int:
     out_dir = args.out_dir
     book_path = args.book
 
-    if name != "carrollton-timing":
+    if name != QUESTION_CARROLLTON_TIMING:
         raise ValueError(f"Unknown question: {name}")
 
-    scenario_paths = [
-        "scenarios/carrollton_1w.yaml",
-        "scenarios/carrollton_1m.yaml",
-        "scenarios/carrollton_6m.yaml",
-    ]
-
     summary: List[Dict[str, Any]] = []
-    for scenario_path in scenario_paths:
+    for scenario_path in CARROLLTON_SCENARIOS:
         result = compile_book(book_path, scenario_path)
         instance = result.instance
         results = solve_instance(instance)

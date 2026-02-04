@@ -28,6 +28,7 @@ def _objective_definition(objective: str) -> str:
 def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     quarters = instance["quarters"]
     horizon = len(quarters)
+    range_horizon = range(horizon)
     q_index = _quarter_index(quarters)
 
     resources = instance["resources"]
@@ -35,7 +36,7 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     demand_contracts = instance["demand"]
     options = instance["options"]
 
-    total_demand = [0.0 for _ in range(horizon)]
+    total_demand = [0.0 for _ in range_horizon]
     for contract in demand_contracts.values():
         for idx, units in enumerate(contract["units"]):
             total_demand[idx] += units
@@ -57,20 +58,20 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     else:
         raise ValueError(f"Unsupported objective: {objective}")
 
-    x = pulp.LpVariable.dicts("produce", list(range(horizon)), lowBound=0)
-    ship = pulp.LpVariable.dicts("ship", list(range(horizon)), lowBound=0)
-    backlog = pulp.LpVariable.dicts("backlog", list(range(horizon)), lowBound=0)
+    produce_vars = pulp.LpVariable.dicts("produce", list(range_horizon), lowBound=0)
+    ship_vars = pulp.LpVariable.dicts("ship", list(range_horizon), lowBound=0)
+    backlog_vars = pulp.LpVariable.dicts("backlog", list(range_horizon), lowBound=0)
 
-    y = {}
+    start_vars = {}
     for option_id, option in options.items():
         earliest = q_index[option["earliest_start"]]
         latest = q_index[option["latest_start"]]
-        for t in range(horizon):
+        for t in range_horizon:
             var = pulp.LpVariable(f"start_{option_id}_{t}", lowBound=0, upBound=1, cat="Binary")
             if t < earliest or t > latest:
                 prob += var == 0
-            y[(option_id, t)] = var
-        prob += pulp.lpSum(y[(option_id, t)] for t in range(horizon)) <= 1
+            start_vars[(option_id, t)] = var
+        prob += pulp.lpSum(start_vars[(option_id, t)] for t in range_horizon) <= 1
 
     group_to_options: Dict[str, List[str]] = {}
     group_windows: Dict[str, Tuple[int, int]] = {}
@@ -92,7 +93,7 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
             start, end = group_windows[group]
             prob += (
                 pulp.lpSum(
-                    y[(option_id, t)]
+                    start_vars[(option_id, t)]
                     for option_id in option_ids
                     for t in range(start, end + 1)
                 )
@@ -101,20 +102,20 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
         else:
             prob += (
                 pulp.lpSum(
-                    y[(option_id, t)] for option_id in option_ids for t in range(horizon)
+                    start_vars[(option_id, t)] for option_id in option_ids for t in range_horizon
                 )
                 <= 1
             )
 
-    for t in range(horizon):
-        prob += ship[t] == x[t]
+    for t in range_horizon:
+        prob += ship_vars[t] == produce_vars[t]
 
-    for t in range(horizon):
+    for t in range_horizon:
         if t == 0:
-            prob += backlog[t] == total_demand[t] - ship[t]
+            prob += backlog_vars[t] == total_demand[t] - ship_vars[t]
         else:
-            prob += backlog[t] == backlog[t - 1] + total_demand[t] - ship[t]
-        prob += backlog[t] >= 0
+            prob += backlog_vars[t] == backlog_vars[t - 1] + total_demand[t] - ship_vars[t]
+        prob += backlog_vars[t] >= 0
 
     def _effective_capacity(resource_id: str, quarter: int) -> pulp.LpAffineExpression:
         base = resources[resource_id]["availability"][quarter]
@@ -123,44 +124,47 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
             series = option["deltas"].get(resource_id)
             if not series:
                 continue
-            for start in range(horizon):
+            for start in range_horizon:
                 if quarter < start:
                     continue
                 offset = quarter - start
                 if offset >= len(series):
                     continue
-                expr += y[(option_id, start)] * series[offset]
+                expr += start_vars[(option_id, start)] * series[offset]
         return expr
 
-    for t in range(horizon):
+    for t in range_horizon:
         for component_id in component_resources:
             units_per_sku = float(bom.get(component_id, 0.0))
             if units_per_sku <= 0:
                 continue
-            prob += x[t] * units_per_sku <= _effective_capacity(component_id, t)
+            prob += produce_vars[t] * units_per_sku <= _effective_capacity(component_id, t)
         for constraint_id in constraint_resources:
-            prob += x[t] <= _effective_capacity(constraint_id, t)
+            prob += produce_vars[t] <= _effective_capacity(constraint_id, t)
         for budget_id in budget_resources:
             prob += _effective_capacity(budget_id, t) >= 0
 
     if objective == "max_ship":
-        prob += pulp.lpSum(ship[t] for t in range(horizon))
+        prob += pulp.lpSum(ship_vars[t] for t in range_horizon)
     else:
-        prob += pulp.lpSum(backlog[t] for t in range(horizon))
+        prob += pulp.lpSum(backlog_vars[t] for t in range_horizon)
 
     solver = _choose_solver()
     prob.solve(solver)
 
     status = pulp.LpStatus[prob.status]
-    produce = [pulp.value(x[t]) or 0.0 for t in range(horizon)]
-    shipped = [pulp.value(ship[t]) or 0.0 for t in range(horizon)]
-    backlog_values = [pulp.value(backlog[t]) or 0.0 for t in range(horizon)]
+    produce = [pulp.value(produce_vars[t]) or 0.0 for t in range_horizon]
+    shipped = [pulp.value(ship_vars[t]) or 0.0 for t in range_horizon]
+    backlog_values = [pulp.value(backlog_vars[t]) or 0.0 for t in range_horizon]
 
     selected_options: Dict[str, Any] = {}
     for option_id in options.keys():
         chosen = None
-        for t in range(horizon):
-            if pulp.value(y[(option_id, t)]) and pulp.value(y[(option_id, t)]) > 0.5:
+        for t in range_horizon:
+            if (
+                pulp.value(start_vars[(option_id, t)])
+                and pulp.value(start_vars[(option_id, t)]) > 0.5
+            ):
                 chosen = quarters[t]
                 break
         selected_options[option_id] = chosen
@@ -169,7 +173,7 @@ def solve_instance(instance: Dict[str, Any]) -> Dict[str, Any]:
     for resource_id in resources.keys():
         effective_capacities[resource_id] = [
             float(pulp.value(_effective_capacity(resource_id, t)) or 0.0)
-            for t in range(horizon)
+            for t in range_horizon
         ]
 
     results = {

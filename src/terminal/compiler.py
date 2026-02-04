@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
@@ -46,7 +47,7 @@ def _select_demand_value(range_value: ScalarRange, risk_mode: str) -> float:
 def _series_to_list(
     series: Dict[str, ScalarRange],
     quarters: List[str],
-    selector,
+    selector: Callable[[ScalarRange], float],
 ) -> List[float]:
     return [selector(series[q]) for q in quarters]
 
@@ -89,12 +90,15 @@ def compile_book(
     objective = objective.lower().strip()
     horizon = len(book.quarters)
 
+    resource_selector = partial(_select_resource_value, risk_mode=risk_mode)
+    demand_selector = partial(_select_demand_value, risk_mode=risk_mode)
+
     resources: Dict[str, Dict[str, Any]] = {}
     for resource_id, resource in book.resources.items():
         availability = _series_to_list(
             resource.availability,
             book.quarters,
-            lambda rng: _select_resource_value(rng, risk_mode),
+            resource_selector,
         )
         resources[resource_id] = {
             "kind": resource.kind,
@@ -108,7 +112,7 @@ def compile_book(
         demand_units = _series_to_list(
             contract.units,
             book.quarters,
-            lambda rng: _select_demand_value(rng, risk_mode),
+            demand_selector,
         )
         demand[contract_id] = {
             "contract_class": contract.contract_class,
@@ -122,20 +126,19 @@ def compile_book(
         deltas: Dict[str, List[float]] = {}
         for resource_id, series in option.deltas.items():
             deltas[resource_id] = _normalize_delta_series(series, horizon)
+        exclusive_window = None
+        if option.exclusive_window is not None:
+            exclusive_window = {
+                "start": option.exclusive_window.start,
+                "end": option.exclusive_window.end,
+            }
         options[option_id] = {
             "description": option.description,
             "type": option.type,
             "earliest_start": option.earliest_start,
             "latest_start": option.latest_start,
             "exclusive_group": option.exclusive_group,
-            "exclusive_window": (
-                None
-                if option.exclusive_window is None
-                else {
-                    "start": option.exclusive_window.start,
-                    "end": option.exclusive_window.end,
-                }
-            ),
+            "exclusive_window": exclusive_window,
             "deltas": deltas,
         }
 

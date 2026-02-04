@@ -77,9 +77,12 @@ def _apply_replace(container: Any, key: str, value: Any) -> None:
 
 
 def _apply_multiply(container: Any, key: str, value: float) -> None:
-    target = container[key] if isinstance(container, dict) else container[int(key)]
+    if isinstance(container, dict):
+        target = container[key]
+    else:
+        target = container[int(key)]
     if isinstance(target, list):
-        container[key] = [item * value for item in target]
+        _apply_replace(container, key, [item * value for item in target])
         return
     if isinstance(target, (int, float)):
         _apply_replace(container, key, target * value)
