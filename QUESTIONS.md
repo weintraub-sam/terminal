@@ -10,3 +10,4 @@ Note: These two are mutual exclusive in the short term
 - Can we solve existing backlog with an investment into Pretis e.g. X investment to achieve Y ramp?
 
 - What if we sign this contract for this SKU at this price? As compared to another SKU, qty, and price that uses some of the same equipment
+- What if we get this massive USG grant for this specific project?

@@ -1,6 +1,4 @@
 scenario_id: "carrollton_1m"
-description: "Carrollton metal purchase available after ~1 month (mapped to Q2 start)"
-risk_mode: "base"
 objective: "max_ship"
 ops:
   - op: replace

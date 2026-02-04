@@ -3,11 +3,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import partial
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from terminal.patches import apply_ops, load_yaml
-from terminal.schema import Book, ScalarRange, Scenario
+from terminal.schema import Book, Scenario
 
 
 @dataclass
@@ -26,36 +25,8 @@ def load_scenario(path: Optional[str]) -> Optional[Dict[str, Any]]:
     return load_yaml(path)
 
 
-def _select_resource_value(range_value: ScalarRange, risk_mode: str) -> float:
-    if risk_mode == "optimistic":
-        return range_value.high
-    if risk_mode == "conservative":
-        return range_value.low
-    return range_value.base
-
-
-def _select_demand_value(range_value: ScalarRange, risk_mode: str) -> float:
-    if risk_mode == "optimistic":
-        return range_value.low
-    if risk_mode == "conservative":
-        return range_value.high
-    return range_value.base
-
-
-def _select_revenue_value(range_value: ScalarRange, risk_mode: str) -> float:
-    if risk_mode == "optimistic":
-        return range_value.high
-    if risk_mode == "conservative":
-        return range_value.low
-    return range_value.base
-
-
-def _series_to_list(
-    series: Dict[str, ScalarRange],
-    quarters: List[str],
-    selector: Callable[[ScalarRange], float],
-) -> List[float]:
-    return [selector(series[q]) for q in quarters]
+def _series_to_list(series: Dict[str, float], quarters: List[str]) -> List[float]:
+    return [float(series[q]) for q in quarters]
 
 
 def _normalize_delta_series(values: List[float], horizon: int) -> List[float]:
@@ -68,9 +39,9 @@ def _objective_definition(objective: str) -> str:
     if objective == "max_ship":
         return "maximize sum(ship[c,t] * priority_weight[c])"
     if objective == "min_cum_backlog":
-        return "minimize sum(backlog[t])"
+        return "minimize sum(backlog[c,t] * priority_weight[c])"
     if objective == "max_revenue":
-        return "maximize sum(ship[c,t] * unit_revenue[c,t])"
+        return "maximize sum(ship[c,t] * unit_revenue[c,t]) - sum(backlog[c,t] * late_penalty[c,t])"
     raise ValueError(f"Unsupported objective: {objective}")
 
 
@@ -81,151 +52,87 @@ def compile_book(
     raw_book = load_book(book_path)
     scenario_payload = load_scenario(scenario_path)
     scenario_id = None
-    risk_mode = "base"
-    objective = "max_ship"
+    objective_override = None
     if scenario_payload:
         scenario = Scenario(**scenario_payload)
         raw_book = apply_ops(raw_book, scenario.ops)
         scenario_id = scenario.scenario_id
-        if scenario.risk_mode:
-            risk_mode = scenario.risk_mode
-        if scenario.objective:
-            objective = scenario.objective
+        objective_override = scenario.objective
 
     book = Book.model_validate(raw_book)
 
-    risk_mode = risk_mode.lower().strip()
-    objective = objective.lower().strip()
+    objective = (objective_override or book.objective or "max_ship").lower().strip()
     horizon = len(book.quarters)
 
-    resource_selector = partial(_select_resource_value, risk_mode=risk_mode)
-    demand_selector = partial(_select_demand_value, risk_mode=risk_mode)
-    revenue_selector = partial(_select_revenue_value, risk_mode=risk_mode)
-
-    resource_ids = sorted(book.resources.keys())
     resources: Dict[str, Dict[str, Any]] = {}
-    for resource_id in resource_ids:
+    for resource_id in sorted(book.resources.keys()):
         resource = book.resources[resource_id]
-        availability = _series_to_list(
-            resource.availability,
-            book.quarters,
-            resource_selector,
-        )
-        sources: Dict[str, Dict[str, Any]] = {}
-        if resource.sources:
-            for source_id, source in resource.sources.items():
-                source_availability = _series_to_list(
-                    source.availability,
-                    book.quarters,
-                    resource_selector,
-                )
-                unit_price = None
-                if source.unit_price:
-                    unit_price = _series_to_list(
-                        source.unit_price,
-                        book.quarters,
-                        revenue_selector,
-                    )
-                sources[source_id] = {
-                    "name": source.name,
-                    "units": source.units,
-                    "availability": source_availability,
-                    "unit_price": unit_price,
-                }
+        availability = _series_to_list(resource.availability, book.quarters)
         resources[resource_id] = {
             "kind": resource.kind,
-            "name": resource.name,
-            "units": resource.units,
             "availability": availability,
-            "sources": sources,
         }
 
-    contract_ids = sorted(book.demand.keys())
     demand: Dict[str, Dict[str, Any]] = {}
-    for contract_id in contract_ids:
+    for contract_id in sorted(book.demand.keys()):
         contract = book.demand[contract_id]
-        demand_units = _series_to_list(
-            contract.units,
-            book.quarters,
-            demand_selector,
-        )
+        demand_units = _series_to_list(contract.units, book.quarters)
         if contract.unit_revenue:
-            unit_revenue = _series_to_list(
-                contract.unit_revenue,
-                book.quarters,
-                revenue_selector,
-            )
+            unit_revenue = _series_to_list(contract.unit_revenue, book.quarters)
         else:
             unit_revenue = [1.0 for _ in range(horizon)]
+        if contract.late_penalty:
+            late_penalty = _series_to_list(contract.late_penalty, book.quarters)
+        else:
+            late_penalty = [0.0 for _ in range(horizon)]
         demand[contract_id] = {
-            "contract_class": contract.contract_class,
-            "enabled": contract.enabled,
             "priority_weight": contract.priority_weight,
             "resource_multipliers": contract.resource_multipliers,
             "units": demand_units,
             "unit_revenue": unit_revenue,
+            "late_penalty": late_penalty,
         }
 
-    option_ids = sorted(book.options.keys())
     options: Dict[str, Dict[str, Any]] = {}
-    for option_id in option_ids:
+    for option_id in sorted(book.options.keys()):
         option = book.options[option_id]
         deltas: Dict[str, List[float]] = {}
         for resource_id, series in option.deltas.items():
             deltas[resource_id] = _normalize_delta_series(series, horizon)
-        exclusive_window = None
-        if option.exclusive_window is not None:
-            exclusive_window = {
-                "start": option.exclusive_window.start,
-                "end": option.exclusive_window.end,
-            }
         options[option_id] = {
-            "description": option.description,
-            "type": option.type,
             "earliest_start": option.earliest_start,
             "latest_start": option.latest_start,
             "exclusive_group": option.exclusive_group,
-            "exclusive_window": exclusive_window,
             "requires": list(option.requires or []),
             "deltas": deltas,
         }
 
-    assumptions = [
-        "Risk mapping: demand uses low/base/high for optimistic/base/conservative; "
-        "resources use high/base/low for optimistic/base/conservative.",
-        "Option deltas are per-quarter series relative to the option start (additive expansion).",
-        "Budget resources enforce nonnegative availability with slack for diagnosis.",
+    model_assumptions = [
         "Production equals shipments (no inventory modeled).",
-        "Exclusive groups enforce at most one option start; windows constrain exclusivity when provided.",
+        "Option deltas are per-period series relative to the option start (additive expansion).",
+        "Budgets are hard constraints: availability cannot go below zero.",
+        "Exclusive groups enforce at most one option start per group.",
         "Option requires enforce prerequisite selection (required option must start no later than dependent).",
-        "Total demand is the sum of enabled contracts.",
-        "Unit revenue defaults to 1.0 if omitted; used only for max_revenue objective.",
-        "Source-level availability/prices are informational; solver uses aggregated availability.",
+        "Total demand is the sum of contracts.",
+        "Unit revenue defaults to 1.0 if omitted; late penalty defaults to 0.0.",
     ]
-    if scenario_id:
-        assumptions.append(
-            "Scenario timing is encoded in patch files; week/month mapping is approximated to quarters."
-        )
 
     instance = {
         "scenario_id": scenario_id or "base",
-        "risk_mode": risk_mode,
         "objective": objective,
         "quarters": book.quarters,
+        "assumptions": list(book.assumptions or []),
+        "model_assumptions": model_assumptions,
         "resources": resources,
         "bom": book.bom.components,
         "demand": demand,
         "options": options,
-        "resource_ids": resource_ids,
-        "contract_ids": contract_ids,
-        "option_ids": option_ids,
         "manifest": {
             "book_path": book_path,
             "scenario_path": scenario_path,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "objective": objective,
             "objective_definition": _objective_definition(objective),
-            "assumptions": assumptions,
         },
     }
 
