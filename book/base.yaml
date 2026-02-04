@@ -107,3 +107,37 @@ options:
     deltas:
       C1: [0, 2000, 3500, 3500, 3500, 3500, 3500, 3500]
       capex: [-5, -2, 0, 0, 0, 0, 0, 0]
+
+  equity_raise:
+    type: "finance"
+    description: "Global equity raise (fast, dilutive)"
+    earliest_start: Q1
+    latest_start: Q4
+    deltas:
+      capex: [10, 10, 10, 10, 0, 0, 0, 0]
+
+  debt_facility:
+    type: "finance"
+    description: "Borrowing facility"
+    earliest_start: Q1
+    latest_start: Q4
+    deltas:
+      capex: [6, 6, 6, 6, 0, 0, 0, 0]
+
+  usg_grant:
+    type: "grant"
+    description: "Binary USG grant (if awarded)"
+    earliest_start: Q1
+    latest_start: Q2
+    deltas:
+      capex: [0, 15, 15, 15, 0, 0, 0, 0]
+
+  nc_propellant_plant:
+    type: "build"
+    description: "NC propellant plant (large scale)"
+    earliest_start: Q1
+    latest_start: Q4
+    requires: ["usg_grant"]
+    deltas:
+      C4: [0, 0, 3000, 6000, 9000, 9000, 9000, 9000]
+      capex: [-8, -10, -6, 0, 0, 0, 0, 0]

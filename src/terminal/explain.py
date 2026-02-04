@@ -13,6 +13,7 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
     bom = instance["bom"]
     effective = results["effective_capacities"]
     production = results["produce"]
+    budget_slack = results.get("budget_slack", {})
 
     utilization: Dict[str, List[float]] = {}
     binding: Dict[str, List[str]] = {}
@@ -64,15 +65,20 @@ def build_explain(instance: Dict[str, Any], results: Dict[str, Any]) -> Dict[str
         "total_demand": results["total_demand"],
         "produce": results["produce"],
         "ship": results["ship"],
+        "ship_by_contract": results.get("ship_by_contract", {}),
         "backlog": results["backlog"],
+        "total_revenue": results.get("total_revenue", 0.0),
+        "revenue_by_contract": results.get("revenue_by_contract", {}),
+        "revenue_by_quarter": results.get("revenue_by_quarter", []),
         "effective_capacities": results["effective_capacities"],
+        "budget_slack": budget_slack,
         "usage": usage,
         "slack": slack,
         "utilization": utilization,
         "binding_resources": binding,
         "binding_threshold": BINDING_THRESHOLD,
         "slack_notes": {
-            "budget": "Budget resources are informational only; no feasibility constraint enforced."
+            "budget": "Budget resources enforce nonnegative availability; slack shows deficit."
         },
         "assumptions": instance.get("manifest", {}).get("assumptions", []),
     }

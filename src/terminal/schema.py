@@ -186,11 +186,38 @@ class Meta(BaseSchema):
     created_at: Optional[str] = Field(None, description="Creation date")
 
 
+class ResourceSource(BaseSchema):
+    name: Optional[str] = Field(None, description="Human-friendly source name")
+    units: Optional[str] = Field(None, description="Units for availability")
+    availability: Dict[str, ScalarRange] = Field(..., description="Quarterly availability")
+    unit_price: Dict[str, ScalarRange] = Field(
+        default_factory=dict,
+        description="Optional per-unit price by quarter.",
+    )
+
+    @field_validator("availability", mode="before")
+    @classmethod
+    def normalize_availability(cls, value: Any, info) -> Any:
+        units = None
+        if isinstance(info.data, dict):
+            units = info.data.get("units")
+        return _coerce_series(value, units)
+
+    @field_validator("unit_price", mode="before")
+    @classmethod
+    def normalize_unit_price(cls, value: Any) -> Any:
+        return _coerce_series(value, "USD_per_unit")
+
+
 class Resource(BaseSchema):
     kind: str = Field(..., description="Resource kind: component, constraint, or budget")
     name: Optional[str] = Field(None, description="Human-friendly name")
     units: Optional[str] = Field(None, description="Default units for availability entries")
     availability: Dict[str, ScalarRange] = Field(..., description="Quarterly availability")
+    sources: Dict[str, "ResourceSource"] = Field(
+        default_factory=dict,
+        description="Optional source-level availability and pricing (informational).",
+    )
 
     @field_validator("kind")
     @classmethod
@@ -217,11 +244,20 @@ class DemandContract(BaseSchema):
         description="Multipliers for resource consumption, e.g., {'C1': 1.2}",
     )
     units: Dict[str, ScalarRange] = Field(..., description="Quarterly demand units")
+    unit_revenue: Dict[str, ScalarRange] = Field(
+        default_factory=dict,
+        description="Optional per-unit revenue by quarter.",
+    )
 
     @field_validator("units", mode="before")
     @classmethod
     def normalize_units(cls, value: Any) -> Any:
         return _coerce_series(value)
+
+    @field_validator("unit_revenue", mode="before")
+    @classmethod
+    def normalize_unit_revenue(cls, value: Any) -> Any:
+        return _coerce_series(value, "USD_per_unit")
 
 
 class BOM(BaseSchema):
@@ -243,6 +279,10 @@ class Option(BaseSchema):
     exclusive_group: Optional[str] = Field(None, description="Mutually exclusive group ID")
     exclusive_window: Optional["ExclusiveWindow"] = Field(
         None, description="Optional time window for exclusivity within the group"
+    )
+    requires: List[str] = Field(
+        default_factory=list,
+        description="Option IDs that must be selected before this option can start",
     )
     deltas: Dict[str, List[float]] = Field(
         ...,
@@ -301,8 +341,8 @@ class Scenario(BaseSchema):
         if value is None:
             return value
         value = value.strip().lower()
-        if value not in {"max_ship", "min_cum_backlog"}:
-            raise ValueError("objective must be max_ship or min_cum_backlog.")
+        if value not in {"max_ship", "min_cum_backlog", "max_revenue"}:
+            raise ValueError("objective must be max_ship, min_cum_backlog, or max_revenue.")
         return value
 
 
@@ -361,20 +401,37 @@ class Book(BaseSchema):
                 f"{missing_availability}"
             )
         missing_demand: Dict[str, List[str]] = {}
+        missing_revenue: Dict[str, List[str]] = {}
         for contract_id, contract in self.demand.items():
             missing = quarter_set.difference(contract.units)
             if missing:
                 missing_demand[contract_id] = sorted(missing)
+            if contract.unit_revenue:
+                missing_price = quarter_set.difference(contract.unit_revenue)
+                if missing_price:
+                    missing_revenue[contract_id] = sorted(missing_price)
         if missing_demand:
             raise ValueError(
                 "Demand contracts missing unit entries for quarters: "
                 f"{missing_demand}"
+            )
+        if missing_revenue:
+            raise ValueError(
+                "Demand contracts missing unit_revenue entries for quarters: "
+                f"{missing_revenue}"
             )
         for option_id, option in self.options.items():
             for resource_id in option.deltas:
                 if resource_id not in self.resources:
                     raise ValueError(
                         f"Option {option_id} references unknown resource {resource_id}."
+                    )
+            for required_id in option.requires or []:
+                if required_id == option_id:
+                    raise ValueError(f"Option {option_id} cannot require itself.")
+                if required_id not in self.options:
+                    raise ValueError(
+                        f"Option {option_id} requires unknown option {required_id}."
                     )
             if option.earliest_start not in quarter_set or option.latest_start not in quarter_set:
                 raise ValueError(
