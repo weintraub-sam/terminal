@@ -41,7 +41,11 @@ def _objective_definition(objective: str) -> str:
     if objective == "min_cum_backlog":
         return "minimize sum(backlog[c,t] * priority_weight[c])"
     if objective == "max_revenue":
-        return "maximize sum(ship[c,t] * unit_revenue[c,t]) - sum(backlog[c,t] * late_penalty[c,t])"
+        return (
+            "maximize sum(ship[c,t] * unit_revenue[c,t]) "
+            "- sum(backlog[c,t] * late_penalty[c,t]) "
+            "- sum(component_cost[r,t])"
+        )
     raise ValueError(f"Unsupported objective: {objective}")
 
 
@@ -68,9 +72,14 @@ def compile_book(
     for resource_id in sorted(book.resources.keys()):
         resource = book.resources[resource_id]
         availability = _series_to_list(resource.availability, book.quarters)
+        if resource.unit_cost:
+            unit_cost = _series_to_list(resource.unit_cost, book.quarters)
+        else:
+            unit_cost = [0.0 for _ in range(horizon)]
         resources[resource_id] = {
             "kind": resource.kind,
             "availability": availability,
+            "unit_cost": unit_cost,
         }
 
     demand: Dict[str, Dict[str, Any]] = {}
@@ -85,12 +94,18 @@ def compile_book(
             late_penalty = _series_to_list(contract.late_penalty, book.quarters)
         else:
             late_penalty = [0.0 for _ in range(horizon)]
+        downpayment: Dict[str, List[float]] = {}
+        if contract.downpayment:
+            for resource_id, series in contract.downpayment.items():
+                downpayment[resource_id] = _series_to_list(series, book.quarters)
         demand[contract_id] = {
+            "selectable": contract.selectable,
             "priority_weight": contract.priority_weight,
             "resource_multipliers": contract.resource_multipliers,
             "units": demand_units,
             "unit_revenue": unit_revenue,
             "late_penalty": late_penalty,
+            "downpayment": downpayment,
         }
 
     options: Dict[str, Dict[str, Any]] = {}
@@ -100,21 +115,29 @@ def compile_book(
         for resource_id, series in option.deltas.items():
             deltas[resource_id] = _normalize_delta_series(series, horizon)
         options[option_id] = {
+            "enabled": option.enabled,
+            "must_select": option.must_select,
+            "option_cost": option.option_cost,
             "earliest_start": option.earliest_start,
             "latest_start": option.latest_start,
             "exclusive_group": option.exclusive_group,
             "requires": list(option.requires or []),
+            "requires_selected": list(option.requires_selected or []),
             "deltas": deltas,
         }
 
     model_assumptions = [
         "Production equals shipments (no inventory modeled).",
         "Option deltas are per-period series relative to the option start (additive expansion).",
-        "Budgets are hard constraints: availability cannot go below zero.",
+        "Budget resources enforce nonnegative availability per period.",
+        "Stock resources enforce nonnegative cumulative balance across periods.",
         "Exclusive groups enforce at most one option start per group.",
         "Option requires enforce prerequisite selection (required option must start no later than dependent).",
-        "Total demand is the sum of contracts.",
+        "Option requires_selected enforce co-selection at some time (no timing order).",
+        "Total demand is the sum of accepted contracts.",
         "Unit revenue defaults to 1.0 if omitted; late penalty defaults to 0.0.",
+        "Component unit cost defaults to 0.0 if omitted.",
+        "Downpayments apply only if a contract is accepted.",
     ]
 
     instance = {

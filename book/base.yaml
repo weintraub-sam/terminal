@@ -3,7 +3,7 @@ assumptions:
   - Metal body (C1) and propellant (C4) are the binding components.
   - Capex budget must stay nonnegative after option deltas.
 
-objective: max_ship
+objective: max_revenue
 
 quarters: [Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8]
 
@@ -19,6 +19,7 @@ resources:
       Q6: 5500
       Q7: 5500
       Q8: 5500
+    unit_cost: [4, 4, 4, 4, 4, 4, 4, 4]
   C4:
     kind: component
     availability:
@@ -30,8 +31,9 @@ resources:
       Q6: 5200
       Q7: 5000
       Q8: 5000
+    unit_cost: [3, 3, 3, 3, 3, 3, 3, 3]
   capex:
-    kind: budget
+    kind: stock
     availability:
       Q1: 5
       Q2: 5
@@ -50,6 +52,7 @@ bom:
 demand:
   base_contract:
     priority_weight: 1.0
+    unit_revenue: [10, 10, 10, 10, 10, 10, 10, 10]
     units:
       Q1: 8000
       Q2: 8000
@@ -59,6 +62,20 @@ demand:
       Q6: 8000
       Q7: 8000
       Q8: 8000
+  optional_usg_contract:
+    selectable: true
+    priority_weight: 1.1
+    unit_revenue: [12, 12, 12, 12, 12, 12, 12, 12]
+    late_penalty: [2, 2, 2, 2, 2, 2, 2, 2]
+    units:
+      Q1: 1000
+      Q2: 1000
+      Q3: 1000
+      Q4: 1000
+      Q5: 1000
+      Q6: 1000
+      Q7: 1000
+      Q8: 1000
 
 options:
   carrollton_purchase:
@@ -89,7 +106,7 @@ options:
     earliest_start: Q1
     latest_start: Q4
     deltas:
-      capex: [10, 10, 10, 10, 0, 0, 0, 0]
+      capex: [40, 0, 0, 0, 0, 0, 0, 0]
 
   debt_facility:
     earliest_start: Q1
@@ -100,13 +117,14 @@ options:
   usg_grant:
     earliest_start: Q1
     latest_start: Q2
+    requires_selected: [nc_propellant_plant]
     deltas:
       capex: [0, 15, 15, 15, 0, 0, 0, 0]
 
   nc_propellant_plant:
     earliest_start: Q1
     latest_start: Q4
-    requires: [usg_grant]
+    requires_selected: [usg_grant]
     deltas:
       C4: [0, 0, 3000, 6000, 9000, 9000, 9000, 9000]
       capex: [-8, -10, -6, 0, 0, 0, 0, 0]
